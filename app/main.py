@@ -36,7 +36,28 @@ def main():
                 "required": ["file_path"]
                 }
             }
-        }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "Write",
+                "description": "Write content to a file",
+                "parameters": {
+                "type": "object",
+                "required": ["file_path", "content"],
+                "properties": {
+                    "file_path": {
+                    "type": "string",
+                    "description": "The path of the file to write to"
+                    },
+                    "content": {
+                    "type": "string",
+                    "description": "The content to write to the file"
+                    }
+                }
+                }
+            }
+            }
     ]
 
     messages = [{"role": "user", "content": args.p}]
@@ -70,6 +91,13 @@ def main():
                         "tool_call_id": tc.id,
                         "content": result
                     })
+                elif tool == "Write":
+                    result = tool_write(args["file_path"], args["content"])
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": result
+                    })
                 else:
                     raise RuntimeError("tool '{}' not implemented".format(tool))
         else:
@@ -82,6 +110,12 @@ def tool_read(file_path):
     print("[DBG] tool_read('{}')".format(file_path), file=sys.stderr)
     with open(file_path, "r") as f:
         return f.read()
+
+def tool_write(file_path, content):
+    print("[DBG] tool_write('{}', '{}')".format(file_path, content), file=sys.stderr)
+    with open(file_path, "w") as f:
+        f.write(content)
+        return content
 
 if __name__ == "__main__":
     main()
