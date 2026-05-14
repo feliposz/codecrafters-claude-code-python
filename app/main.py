@@ -7,7 +7,7 @@ from openai import OpenAI
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 API_MODEL = os.getenv("OPENROUTER_API_MODEL", default="anthropic/claude-haiku-4.5")
 BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
-
+MAX_LOOP = 100
 
 def main():
     p = argparse.ArgumentParser()
@@ -39,33 +39,49 @@ def main():
         }
     ]
 
-    chat = client.chat.completions.create(
-        model=API_MODEL,
-        messages=[{"role": "user", "content": args.p}],
-        tools=tools,
-    )
+    messages = [{"role": "user", "content": args.p}]
 
-    if not chat.choices or len(chat.choices) == 0:
-        raise RuntimeError("no choices in response")
+    for i in range(MAX_LOOP):
+        print("[DBG] Loop #", i, file=sys.stderr)
+        #print("[DBG] messages:", messages, file=sys.stderr)
+        chat = client.chat.completions.create(
+            model=API_MODEL,
+            messages=messages,
+            tools=tools,
+        )
 
-    message = chat.choices[0].message
+        if not chat.choices or len(chat.choices) == 0:
+            raise RuntimeError("no choices in response")
 
-    if message.tool_calls:
-        for tc in message.tool_calls:
-            if tc.type != "function":
-                raise RuntimeError("only 'function' tools implemented")
-            tool = tc.function.name
-            args = json.loads(tc.function.arguments)
-            if tool == "Read":
-                tool_read(args["file_path"])
-            else:
-                raise RuntimeError("tool '{}' not implemented".format(tool))
-    else:
-        print(chat.choices[0].message.content)
+        message = chat.choices[0].message
+
+        messages.append(message)
+
+        if message.tool_calls:
+            for tc in message.tool_calls:
+                if tc.type != "function":
+                    raise RuntimeError("only 'function' tools implemented")
+                tool = tc.function.name
+                args = json.loads(tc.function.arguments)
+                if tool == "Read":
+                    result = tool_read(args["file_path"])
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc.id,
+                        "content": result
+                    })
+                else:
+                    raise RuntimeError("tool '{}' not implemented".format(tool))
+        else:
+            print(chat.choices[0].message.content)
+            exit()
+    raise RuntimeError("max loops reached!")
+
 
 def tool_read(file_path):
+    print("[DBG] tool_read('{}')".format(file_path), file=sys.stderr)
     with open(file_path, "r") as f:
-        print(f.read())
+        return f.read()
 
 if __name__ == "__main__":
     main()
