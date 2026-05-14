@@ -1,7 +1,7 @@
 import argparse
 import os
 import sys
-
+import json
 from openai import OpenAI
 
 API_KEY = os.getenv("OPENROUTER_API_KEY")
@@ -48,8 +48,24 @@ def main():
     if not chat.choices or len(chat.choices) == 0:
         raise RuntimeError("no choices in response")
 
-    print(chat.choices[0].message.content)
+    message = chat.choices[0].message
 
+    if message.tool_calls:
+        for tc in message.tool_calls:
+            if tc.type != "function":
+                raise RuntimeError("only 'function' tools implemented")
+            tool = tc.function.name
+            args = json.loads(tc.function.arguments)
+            if tool == "Read":
+                tool_read(args["file_path"])
+            else:
+                raise RuntimeError("tool '{}' not implemented".format(tool))
+    else:
+        print(chat.choices[0].message.content)
+
+def tool_read(file_path):
+    with open(file_path, "r") as f:
+        print(f.read())
 
 if __name__ == "__main__":
     main()
