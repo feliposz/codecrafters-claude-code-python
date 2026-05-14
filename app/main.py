@@ -2,12 +2,14 @@ import argparse
 import os
 import sys
 import json
+import subprocess
 from openai import OpenAI
 
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 API_MODEL = os.getenv("OPENROUTER_API_MODEL", default="anthropic/claude-haiku-4.5")
 BASE_URL = os.getenv("OPENROUTER_BASE_URL", default="https://openrouter.ai/api/v1")
 MAX_LOOP = 100
+
 
 def main():
     p = argparse.ArgumentParser()
@@ -26,16 +28,16 @@ def main():
                 "name": "Read",
                 "description": "Read and return the contents of a file",
                 "parameters": {
-                "type": "object",
-                "properties": {
-                    "file_path": {
-                    "type": "string",
-                    "description": "The path to the file to read"
-                    }
+                    "type": "object",
+                    "properties": {
+                        "file_path": {
+                            "type": "string",
+                            "description": "The path to the file to read",
+                        }
+                    },
+                    "required": ["file_path"],
                 },
-                "required": ["file_path"]
-                }
-            }
+            },
         },
         {
             "type": "function",
@@ -43,21 +45,38 @@ def main():
                 "name": "Write",
                 "description": "Write content to a file",
                 "parameters": {
-                "type": "object",
-                "required": ["file_path", "content"],
-                "properties": {
-                    "file_path": {
-                    "type": "string",
-                    "description": "The path of the file to write to"
+                    "type": "object",
+                    "required": ["file_path", "content"],
+                    "properties": {
+                        "file_path": {
+                            "type": "string",
+                            "description": "The path of the file to write to",
+                        },
+                        "content": {
+                            "type": "string",
+                            "description": "The content to write to the file",
+                        },
                     },
-                    "content": {
-                    "type": "string",
-                    "description": "The content to write to the file"
-                    }
-                }
-                }
-            }
-            }
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "Bash",
+                "description": "Execute a shell command",
+                "parameters": {
+                    "type": "object",
+                    "required": ["command"],
+                    "properties": {
+                        "command": {
+                            "type": "string",
+                            "description": "The command to execute",
+                        }
+                    },
+                },
+            },
+        },
     ]
 
     messages = [{"role": "user", "content": args.p}]
@@ -86,18 +105,19 @@ def main():
                 args = json.loads(tc.function.arguments)
                 if tool == "Read":
                     result = tool_read(args["file_path"])
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc.id,
-                        "content": result
-                    })
+                    messages.append(
+                        {"role": "tool", "tool_call_id": tc.id, "content": result}
+                    )
                 elif tool == "Write":
                     result = tool_write(args["file_path"], args["content"])
-                    messages.append({
-                        "role": "tool",
-                        "tool_call_id": tc.id,
-                        "content": result
-                    })
+                    messages.append(
+                        {"role": "tool", "tool_call_id": tc.id, "content": result}
+                    )
+                elif tool == "Bash":
+                    result = tool_bash(args["command"])
+                    messages.append(
+                        {"role": "tool", "tool_call_id": tc.id, "content": result}
+                    )
                 else:
                     raise RuntimeError("tool '{}' not implemented".format(tool))
         else:
@@ -111,11 +131,22 @@ def tool_read(file_path):
     with open(file_path, "r") as f:
         return f.read()
 
+
 def tool_write(file_path, content):
     print("[DBG] tool_write('{}', '{}')".format(file_path, content), file=sys.stderr)
     with open(file_path, "w") as f:
         f.write(content)
         return content
+
+def tool_bash(command):
+    print("[DBG] tool_bash('{}')".format(command), file=sys.stderr)
+    completed_process = subprocess.run(
+        ["bash", "-c", command],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    return completed_process.stdout
 
 if __name__ == "__main__":
     main()
